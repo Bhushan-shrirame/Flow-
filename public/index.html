@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Flow — Habit Tracker</title>
+
+  <!-- PWA & iPhone Home Screen Meta Tags -->
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#4f46e5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Flow">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
+
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Loading State -->
+    <div id="loading-view" class="center-screen">
+      <div class="spinner" aria-label="Loading"></div>
+    </div>
+
+    <!-- Auth View (Setup or Sign In) -->
+    <main id="auth-view" class="center-screen hidden">
+      <section class="auth-card" aria-labelledby="auth-title">
+        <div class="brand-mark" aria-hidden="true">✓</div>
+        <h1 id="auth-title">Sign in to Flow</h1>
+        <p id="auth-subtitle" class="muted">Track your daily habits across web and iPhone.</p>
+
+        <form id="auth-form" class="stack" novalidate>
+          <div class="field">
+            <label for="auth-username">Username</label>
+            <input
+              id="auth-username"
+              name="username"
+              type="text"
+              autocomplete="username"
+              autocapitalize="none"
+              autocorrect="off"
+              spellcheck="false"
+              required
+              minlength="2"
+              maxlength="40"
+              placeholder="e.g. alex"
+            >
+          </div>
+
+          <div class="field">
+            <label for="auth-password">Password</label>
+            <input
+              id="auth-password"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              required
+              minlength="6"
+              placeholder="At least 6 characters"
+            >
+          </div>
+
+          <p id="auth-error" class="error-msg hidden" role="alert"></p>
+
+          <button id="auth-submit" type="submit" class="btn btn-primary btn-full">
+            Sign In
+          </button>
+        </form>
+      </section>
+    </main>
+
+    <!-- Main Habit Tracker View -->
+    <div id="main-view" class="main-layout hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="brand-pill" aria-hidden="true">✓</span>
+          <h1 class="app-title">Flow</h1>
+        </div>
+        <div class="topbar-actions">
+          <button id="xp-pill" type="button" class="xp-pill" title="View Level & Quests">
+            <span id="topbar-level">Lv 1</span>
+            <span class="xp-dot">·</span>
+            <span id="topbar-coins">0 🪙</span>
+          </button>
+          <div class="avatar-wrap">
+            <button
+              id="avatar-btn"
+              type="button"
+              class="avatar-btn"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-controls="avatar-menu"
+              aria-label="Account menu"
+            >
+              <span id="avatar-initial">U</span>
+            </button>
+            <div id="avatar-menu" class="avatar-menu hidden" role="menu" aria-labelledby="avatar-btn">
+              <div class="avatar-menu-header">
+                <span class="muted">Signed in as</span>
+                <strong id="avatar-menu-username">User</strong>
+              </div>
+              <button id="open-settings-btn" type="button" class="avatar-menu-item" role="menuitem">
+                ⚙ Settings
+              </button>
+              <button id="logout-btn" type="button" class="avatar-menu-item danger" role="menuitem">
+                ↪ Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- Navigation Tabs -->
+        <nav class="tab-bar tab-bar-5" role="tablist" aria-label="Views">
+          <button id="tab-today" type="button" class="tab-btn active" role="tab" aria-selected="true" aria-controls="today-panel">
+            Today
+          </button>
+          <button id="tab-goals" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="goals-panel">
+            Goals
+          </button>
+          <button id="tab-quests" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="quests-panel">
+            Quests
+          </button>
+          <button id="tab-coach" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="coach-panel">
+            Coach
+          </button>
+          <button id="tab-insights" type="button" class="tab-btn" role="tab" aria-selected="false" aria-controls="insights-panel">
+            Insights
+          </button>
+        </nav>
+
+        <!-- AI Motivation & Prediction Banner -->
+        <aside id="ai-today-banner" class="coach-banner hidden" aria-label="AI Coach tip"></aside>
+
+        <!-- Goal Deadline Reminders -->
+        <aside id="goal-reminders-banner" class="reminder-banner hidden" aria-label="Goal deadline reminders"></aside>
+
+        <!-- iOS Safari Install Tip -->
+        <aside id="ios-install-banner" class="install-banner hidden" aria-label="Install app on iPhone">
+          <div class="install-text">
+            <strong>Install Flow on iPhone:</strong> Tap <strong>Share</strong> and choose <strong>Add to Home Screen</strong>.
+          </div>
+          <button id="dismiss-install-btn" type="button" class="btn btn-ghost btn-sm" aria-label="Dismiss install tip">✕</button>
+        </aside>
+
+        <div id="today-panel" role="tabpanel" aria-labelledby="tab-today" class="tab-panel">
+          <!-- 7-Day Date Strip -->
+          <section aria-label="Select day">
+            <div id="week-strip" class="week-strip"></div>
+          </section>
+
+          <!-- Daily Progress Card -->
+          <section class="progress-card" aria-label="Daily progress">
+            <div class="progress-header">
+              <div>
+                <h2 id="selected-date-label">Today</h2>
+                <p id="progress-subtitle" class="muted">0 of 0 completed</p>
+              </div>
+              <span id="progress-percent" class="progress-pct">0%</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-bar">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+          </section>
+
+          <!-- Habits Section -->
+          <section class="habits-section" aria-labelledby="habits-heading">
+            <div class="section-header">
+              <h2 id="habits-heading">Habits</h2>
+              <div class="section-actions">
+                <button id="complete-all-btn" type="button" class="btn btn-ghost btn-sm hidden">
+                  ✓ Complete All
+                </button>
+                <button id="add-habit-btn" type="button" class="btn btn-primary btn-sm">
+                  + Add Habit
+                </button>
+              </div>
+            </div>
+
+            <div id="category-filters" class="chip-row hidden" role="group" aria-label="Filter by category"></div>
+
+            <ul id="habit-list" class="habit-list"></ul>
+
+            <div id="empty-state" class="empty-state hidden">
+              <p class="empty-emoji" aria-hidden="true">🌱</p>
+              <h3>No habits yet</h3>
+              <p class="muted">Add your first daily habit to start building a streak.</p>
+              <button id="empty-add-btn" type="button" class="btn btn-primary">
+                + Add Your First Habit
+              </button>
+            </div>
+          </section>
+
+          <!-- Daily Task Manager -->
+          <section class="task-card" aria-labelledby="daily-tasks-heading">
+            <div class="section-header">
+              <h2 id="daily-tasks-heading">Daily Tasks</h2>
+              <span id="tasks-summary" class="muted">0/0 done</span>
+            </div>
+            <form id="task-form" class="task-form">
+              <input id="task-title-input" type="text" maxlength="100" placeholder="Add a task for today..." required>
+              <select id="task-priority-select" aria-label="Task priority">
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="low">Low</option>
+              </select>
+              <button type="submit" class="btn btn-primary btn-sm">Add</button>
+            </form>
+            <ul id="daily-tasks-list" class="task-list"></ul>
+          </section>
+
+          <!-- Daily Reflection Note -->
+          <section class="note-card" aria-labelledby="daily-note-heading">
+            <div class="note-header">
+              <h2 id="daily-note-heading">Daily Note</h2>
+              <span id="note-status" class="muted"></span>
+            </div>
+            <textarea
+              id="daily-note-input"
+              rows="2"
+              maxlength="1000"
+              placeholder="How did your habits go today? Add a quick reflection..."
+            ></textarea>
+            <div class="note-footer">
+              <button id="save-note-btn" type="button" class="btn btn-ghost btn-sm">Save Note</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- Goals Panel -->
+        <div id="goals-panel" role="tabpanel" aria-labelledby="tab-goals" class="tab-panel hidden">
+          <div class="section-header">
+            <h2>Long-Term Goals</h2>
+            <button id="add-goal-btn" type="button" class="btn btn-primary btn-sm">+ New Goal</button>
+          </div>
+
+          <div id="goals-list" class="goals-list"></div>
+
+          <div id="goals-empty" class="empty-state hidden">
+            <p class="empty-emoji" aria-hidden="true">🎯</p>
+            <h3>No active goals yet</h3>
+            <p class="muted">Create a long-term goal, break it into milestones, and link your daily habits.</p>
+            <button id="empty-add-goal-btn" type="button" class="btn btn-primary">+ Create First Goal</button>
+          </div>
+
+          <section id="goal-history-section" class="insight-card hidden" aria-labelledby="goal-history-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="goal-history-title">Goal History</h2>
+                <p class="muted">Completed and archived goals</p>
+              </div>
+            </div>
+            <div id="goal-history-list" class="goals-history-list"></div>
+          </section>
+        </div>
+
+        <!-- Quests & Rewards Panel -->
+        <div id="quests-panel" role="tabpanel" aria-labelledby="tab-quests" class="tab-panel hidden">
+          <section class="level-card" aria-label="User level and XP">
+            <div class="level-top">
+              <div>
+                <span id="quest-level-badge" class="level-badge">Level 1</span>
+                <h2 id="quest-level-title">Seedling</h2>
+              </div>
+              <div class="coins-display">
+                <span id="quest-coins">0</span> 🪙
+              </div>
+            </div>
+            <div class="progress-track">
+              <div id="quest-xp-fill" class="progress-fill"></div>
+            </div>
+            <p id="quest-xp-subtitle" class="muted">0 / 100 XP to next level</p>
+          </section>
+
+          <section class="insight-card" aria-labelledby="daily-challenges-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="daily-challenges-title">Daily Challenges</h2>
+                <p class="muted">Reset every day at midnight</p>
+              </div>
+            </div>
+            <div id="daily-challenges-list" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="weekly-challenges-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="weekly-challenges-title">Weekly Challenges</h2>
+                <p class="muted">Bonus XP & coins for weekly consistency</p>
+              </div>
+            </div>
+            <div id="weekly-challenges-list" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="streak-milestones-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="streak-milestones-title">Streak Milestones</h2>
+                <p class="muted">Reach consecutive day milestones on any habit</p>
+              </div>
+            </div>
+            <div id="streak-milestones-grid" class="milestones-badge-grid"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="badges-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="badges-title">Achievement Badges</h2>
+                <p class="muted">Unlocked through your habit & goal journey</p>
+              </div>
+            </div>
+            <div id="badges-grid" class="badges-grid"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="rewards-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="rewards-title">Rewards Shop</h2>
+                <p class="muted">Spend earned coins on real-life treats</p>
+              </div>
+            </div>
+            <form id="reward-form" class="task-form">
+              <input id="reward-title-input" type="text" maxlength="80" placeholder="Custom reward (e.g. Iced Latte)" required>
+              <input id="reward-cost-input" type="number" min="5" max="10000" value="50" aria-label="Coin cost" required>
+              <button type="submit" class="btn btn-primary btn-sm">Add</button>
+            </form>
+            <div id="rewards-list" class="rewards-list"></div>
+            <div id="redemptions-history" class="redemptions-history"></div>
+          </section>
+        </div>
+
+        <!-- AI Habit Coach Panel -->
+        <div id="coach-panel" role="tabpanel" aria-labelledby="tab-coach" class="tab-panel hidden">
+          <section class="insight-card" aria-labelledby="agent-analysis-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="agent-analysis-title">AI Habit Analysis &amp; Suggestions</h2>
+                <p id="coach-analysis-status" class="muted">Analyzes your habits, goals, streaks &amp; weekday patterns</p>
+              </div>
+              <div class="section-actions">
+                <span id="ai-mode-badge" class="category-tag">Local Engine</span>
+                <button id="refresh-ai-btn" type="button" class="btn btn-primary btn-sm">✨ Analyze My Data</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="level-card" aria-labelledby="coach-motivation-title">
+            <span class="level-badge">AI Motivation</span>
+            <h2 id="coach-motivation-title">Daily Coaching</h2>
+            <p id="coach-motivation-text" class="muted">Analyzing your habits...</p>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-weekly-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-weekly-title">AI Weekly Review</h2>
+                <p id="coach-weekly-summary" class="muted"></p>
+              </div>
+            </div>
+            <div id="coach-weekly-stats" class="kpi-grid kpi-grid-3"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-predict-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-predict-title">Habit Prediction (At-Risk Today)</h2>
+                <p class="muted">Habits most likely to be missed based on your patterns & time of day</p>
+              </div>
+            </div>
+            <div id="coach-predictions-list" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-goal-suggest-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-goal-suggest-title">AI Habit Coach (Goal-Based)</h2>
+                <p class="muted">Suggested habits tailored to your personal goals</p>
+              </div>
+            </div>
+            <div id="coach-goal-suggestions" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-smart-rec-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-smart-rec-title">Smart Recommendations</h2>
+                <p class="muted">Pattern-based habit stacking & routine balance</p>
+              </div>
+            </div>
+            <div id="coach-smart-recs" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-pgoals-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-pgoals-title">Personalized Goals</h2>
+                <p class="muted">Achievable goals calibrated to your current pace</p>
+              </div>
+            </div>
+            <div id="coach-personalized-goals" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-consistency-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-consistency-title">Consistency Analysis</h2>
+                <p class="muted">Why certain habits are struggling and how to fix them</p>
+              </div>
+            </div>
+            <div id="coach-consistency-list" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-schedule-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-schedule-title">Smart Scheduling</h2>
+                <p class="muted">Recommended time windows for your habits</p>
+              </div>
+            </div>
+            <div id="coach-schedule-list" class="challenges-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="coach-adaptive-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="coach-adaptive-title">Adaptive Difficulty</h2>
+                <p class="muted">Target adjustments for unrealistic goals</p>
+              </div>
+            </div>
+            <div id="coach-adaptive-list" class="challenges-list"></div>
+          </section>
+        </div>
+
+        <!-- Insights Panel -->
+        <div id="insights-panel" role="tabpanel" aria-labelledby="tab-insights" class="tab-panel hidden">
+          <section class="kpi-grid kpi-grid-3" aria-label="Overall habit statistics">
+            <div class="kpi-card">
+              <span class="kpi-label">Active Habits</span>
+              <strong id="kpi-total-habits" class="kpi-value">0</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">30-Day Rate</span>
+              <strong id="kpi-completion-rate" class="kpi-value">0%</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Total Check-ins</span>
+              <strong id="kpi-total-checkins" class="kpi-value">0</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Best Streak</span>
+              <strong id="kpi-best-streak" class="kpi-value">0d</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Perfect Days</span>
+              <strong id="kpi-perfect-days" class="kpi-value">0</strong>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Active Streaks</span>
+              <strong id="kpi-active-streaks" class="kpi-value">0</strong>
+            </div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="overall-heatmap-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="overall-heatmap-title">Habits</h2>
+                <p id="overall-heatmap-detail" class="muted">0 check-ins in the last year</p>
+              </div>
+              <div class="heatmap-legend" aria-hidden="true">
+                <span>Less</span>
+                <span class="legend-cell gh-level-0"></span>
+                <span class="legend-cell gh-level-1"></span>
+                <span class="legend-cell gh-level-2"></span>
+                <span class="legend-cell gh-level-3"></span>
+                <span class="legend-cell gh-level-4"></span>
+                <span>More</span>
+              </div>
+            </div>
+            <div id="overall-heatmap" role="region" aria-label="53-week GitHub-style habit heatmap"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="weekday-chart-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="weekday-chart-title">Weekday Consistency</h2>
+                <p class="muted">Completion rate by day of the week (last 30 days)</p>
+              </div>
+            </div>
+            <div id="weekday-chart" class="weekday-chart"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="personal-bests-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="personal-bests-title">Personal Best Records</h2>
+                <p class="muted">Your all-time peak performances</p>
+              </div>
+            </div>
+            <div id="personal-bests-grid" class="kpi-grid kpi-grid-3"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="leaderboard-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="leaderboard-title">Consistency Leaderboard</h2>
+                <p class="muted">Habits ranked by 30-day consistency & streak</p>
+              </div>
+            </div>
+            <div id="consistency-leaderboard" class="leaderboard-list"></div>
+          </section>
+
+          <section class="insight-card" aria-labelledby="habit-breakdown-title">
+            <div class="insight-card-header">
+              <div>
+                <h2 id="habit-breakdown-title">Habit Breakdown & Streaks</h2>
+                <p class="muted">Last 30 days performance per habit</p>
+              </div>
+            </div>
+            <div id="insights-habit-list" class="insights-habit-list"></div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <!-- Add / Edit Habit Dialog -->
+    <dialog id="add-habit-dialog" class="modal" aria-labelledby="add-habit-title">
+      <form id="add-habit-form" class="modal-body" method="dialog">
+        <div class="modal-header">
+          <h2 id="add-habit-title">New Habit</h2>
+          <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="add-habit-dialog" aria-label="Close">✕</button>
+        </div>
+
+        <div class="field">
+          <label for="habit-name-input">Habit name</label>
+          <input
+            id="habit-name-input"
+            type="text"
+            required
+            maxlength="80"
+            placeholder="e.g. Drink 2L water, Read 20 mins"
+          >
+        </div>
+
+        <div class="field">
+          <label for="habit-category-select">Category</label>
+          <select id="habit-category-select">
+            <option value="Health">Health</option>
+            <option value="Fitness">Fitness</option>
+            <option value="Mind">Mind</option>
+            <option value="Work">Work</option>
+            <option value="Life">Life</option>
+            <option value="General">General</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>Icon</label>
+          <div id="icon-picker" class="picker-grid" role="radiogroup" aria-label="Choose habit icon"></div>
+        </div>
+
+        <div class="field">
+          <label>Color</label>
+          <div id="color-picker" class="color-grid" role="radiogroup" aria-label="Choose habit color"></div>
+        </div>
+
+        <p id="add-habit-error" class="error-msg hidden" role="alert"></p>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="add-habit-dialog">Cancel</button>
+          <button id="habit-submit-btn" type="submit" class="btn btn-primary">Add Habit</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Remove Habit Confirmation Dialog -->
+    <dialog id="delete-habit-dialog" class="modal" aria-labelledby="delete-habit-title">
+      <div class="modal-body">
+        <div class="modal-header">
+          <h2 id="delete-habit-title">Remove Habit?</h2>
+          <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="delete-habit-dialog" aria-label="Close">✕</button>
+        </div>
+        <p id="delete-habit-desc" class="muted">This will permanently remove the habit and its history.</p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="delete-habit-dialog">Cancel</button>
+          <button id="confirm-delete-btn" type="button" class="btn btn-danger">Remove</button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Add / Edit Goal Dialog -->
+    <dialog id="goal-dialog" class="modal" aria-labelledby="goal-dialog-title">
+      <form id="goal-form" class="modal-body settings-body" method="dialog">
+        <div class="modal-header">
+          <h2 id="goal-dialog-title">New Goal</h2>
+          <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="goal-dialog" aria-label="Close">✕</button>
+        </div>
+
+        <div class="field">
+          <label for="goal-title-input">Goal title</label>
+          <input id="goal-title-input" type="text" required maxlength="100" placeholder="e.g. Run a half marathon">
+        </div>
+
+        <div class="field">
+          <label for="goal-desc-input">Description (optional)</label>
+          <textarea id="goal-desc-input" rows="2" maxlength="300" placeholder="Why this goal matters..."></textarea>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="goal-category-select">Category</label>
+            <select id="goal-category-select">
+              <option value="Health">Health</option>
+              <option value="Fitness">Fitness</option>
+              <option value="Mind">Mind</option>
+              <option value="Work">Work</option>
+              <option value="Life">Life</option>
+              <option value="General">General</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="goal-date-input">Target date</label>
+            <input id="goal-date-input" type="date">
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="goal-period-select">Habit target period</label>
+            <select id="goal-period-select">
+              <option value="none">No habit target</option>
+              <option value="weekly">Weekly target</option>
+              <option value="monthly">Monthly target</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="goal-count-input">Target check-ins</label>
+            <input id="goal-count-input" type="number" min="0" max="100" value="0">
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Link habits to this goal</label>
+          <div id="goal-habits-checkboxes" class="checkbox-list"></div>
+        </div>
+
+        <p id="goal-error" class="error-msg hidden" role="alert"></p>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-dialog="goal-dialog">Cancel</button>
+          <button id="goal-submit-btn" type="submit" class="btn btn-primary">Save Goal</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Settings Dialog -->
+    <dialog id="settings-dialog" class="modal" aria-labelledby="settings-title">
+      <div class="modal-body settings-body">
+        <div class="modal-header">
+          <h2 id="settings-title">Settings</h2>
+          <button type="button" class="btn btn-ghost btn-icon" data-close-dialog="settings-dialog" aria-label="Close">✕</button>
+        </div>
+
+        <div class="settings-section">
+          <h3>AI Agent (Gemini API)</h3>
+          <p id="ai-config-status" class="muted">Not configured — using local rule engine.</p>
+          <form id="ai-config-form" class="stack">
+            <div class="field">
+              <label for="ai-key-input">Gemini API Key</label>
+              <input id="ai-key-input" type="password" placeholder="AIza... (leave blank to clear)">
+            </div>
+            <div class="field">
+              <label for="ai-model-select">Model</label>
+              <select id="ai-model-select">
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fast, Free-Tier)</option>
+                <option value="gemini-2.5-pro">gemini-2.5-pro (Reasoning)</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Save AI Settings</button>
+          </form>
+        </div>
+
+        <div class="settings-section">
+          <h3>Appearance</h3>
+          <div class="theme-switcher" role="group" aria-label="Theme preference">
+            <button type="button" class="theme-btn" data-theme="auto">Auto</button>
+            <button type="button" class="theme-btn" data-theme="light">Light</button>
+            <button type="button" class="theme-btn" data-theme="dark">Dark</button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Archived Habits</h3>
+          <div id="archived-list" class="archived-list"></div>
+        </div>
+
+        <div class="settings-section">
+          <h3>Backup & Restore</h3>
+          <div class="backup-actions">
+            <button id="export-btn" type="button" class="btn btn-ghost btn-sm">Export JSON</button>
+            <label class="btn btn-ghost btn-sm file-label">
+              Import JSON
+              <input id="import-input" type="file" accept="application/json" class="hidden">
+            </label>
+          </div>
+          <p id="backup-msg" class="muted hidden" role="status"></p>
+        </div>
+
+        <form id="password-form" class="stack settings-section">
+          <h3>Change Password</h3>
+          <div class="field">
+            <label for="current-password-input">Current password</label>
+            <input id="current-password-input" type="password" autocomplete="current-password" required>
+          </div>
+          <div class="field">
+            <label for="new-password-input">New password</label>
+            <input id="new-password-input" type="password" autocomplete="new-password" required minlength="6">
+          </div>
+          <p id="password-msg" class="muted hidden" role="status"></p>
+          <button type="submit" class="btn btn-primary">Update Password</button>
+        </form>
+      </div>
+    </dialog>
+
+    <div id="celebration-layer" class="celebration-layer" aria-hidden="true"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
