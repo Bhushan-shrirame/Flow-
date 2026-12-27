@@ -671,40 +671,14 @@ function executeAgentToolCall(store, name, args = {}, todayStr) {
 export function createStore(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
-  function load() {
-    if (!fs.existsSync(dbPath)) {
-      const initial = {
-        secret: process.env.FLOW_SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
-        user: null,
-        habits: [],
-        notes: {},
-        goals: [],
-        tasks: [],
-        rewards: [
-          { id: 'r-coffee', title: 'Favorite Coffee / Treat', cost: 50, icon: '☕' },
-          { id: 'r-movie', title: 'Movie Night', cost: 120, icon: '🎬' },
-          { id: 'r-rest', title: 'Guilt-Free Break Hour', cost: 80, icon: '🎮' },
-        ],
-        redemptions: [],
-        profile: { xp: 0, coins: 0, claimedChallenges: [] },
-        aiConfig: { apiKey: '', model: 'gemini-3.5-flash-lite' },
-        aiUsage: { date: '', count: 0 },
-      };
-      if (process.env.FLOW_USERNAME && process.env.FLOW_PASSWORD) {
-        initial.user = {
-          username: process.env.FLOW_USERNAME.trim(),
-          passwordHash: hashPassword(process.env.FLOW_PASSWORD),
-          createdAt: new Date().toISOString(),
-        };
-      }
-      save(initial);
-      return initial;
-    }
-    const raw = fs.readFileSync(dbPath, 'utf8');
-    const data = JSON.parse(raw);
+  const upstashUrl = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+  const upstashToken = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  const useUpstash = Boolean(upstashUrl && upstashToken);
+  const upstashKey = process.env.FLOW_REMOTE_KEY || 'flow_db';
+
+  function normalizeState(data) {
     if (!data.secret) {
       data.secret = process.env.FLOW_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-      save(data);
     }
     if (!Array.isArray(data.habits)) data.habits = [];
     if (!data.notes || typeof data.notes !== 'object') data.notes = {};
@@ -731,22 +705,87 @@ export function createStore(dbPath) {
     if (!data.aiUsage || typeof data.aiUsage !== 'object') {
       data.aiUsage = { date: '', count: 0 };
     }
+    if (!data.user && process.env.FLOW_USERNAME && process.env.FLOW_PASSWORD) {
+      data.user = {
+        username: process.env.FLOW_USERNAME.trim(),
+        passwordHash: hashPassword(process.env.FLOW_PASSWORD),
+        createdAt: new Date().toISOString(),
+      };
+    }
     return data;
   }
 
-  function save(data) {
+  function loadLocal() {
+    if (!fs.existsSync(dbPath)) {
+      const initial = normalizeState({
+        secret: process.env.FLOW_SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
+        user: null,
+        habits: [],
+        notes: {},
+        goals: [],
+        tasks: [],
+      });
+      saveLocal(initial);
+      return initial;
+    }
+    const raw = fs.readFileSync(dbPath, 'utf8');
+    return normalizeState(JSON.parse(raw));
+  }
+
+  function saveLocal(data) {
     const tmpPath = `${dbPath}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), 'utf8');
     fs.renameSync(tmpPath, dbPath);
   }
 
-  let state = load();
+  let remoteQueue = Promise.resolve();
+  function syncToUpstash(data) {
+    if (!useUpstash) return;
+    const payload = JSON.stringify(data);
+    remoteQueue = remoteQueue
+      .then(() =>
+        fetch(`${upstashUrl}/set/${encodeURIComponent(upstashKey)}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${upstashToken}`,
+            'Content-Type': 'text/plain; charset=utf-8',
+          },
+          body: payload,
+        })
+      )
+      .catch((err) => {
+        console.error('Upstash sync error:', err.message);
+      });
+  }
+
+  let state = loadLocal();
+
+  const ready = useUpstash
+    ? fetch(`${upstashUrl}/get/${encodeURIComponent(upstashKey)}`, {
+        headers: { Authorization: `Bearer ${upstashToken}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          if (json && typeof json.result === 'string' && json.result.trim()) {
+            state = normalizeState(JSON.parse(json.result));
+            saveLocal(state);
+          } else {
+            syncToUpstash(state);
+          }
+        })
+        .catch((err) => {
+          console.error('Upstash load error:', err.message);
+        })
+    : Promise.resolve();
 
   return {
+    ready,
+    isRemoteEnabled: () => useUpstash,
     getState: () => state,
     update: (mutator) => {
       const result = mutator(state);
-      save(state);
+      saveLocal(state);
+      syncToUpstash(state);
       return result;
     },
   };
@@ -792,8 +831,9 @@ export function createServer({
     // API routes
     if (pathname.startsWith('/api/')) {
       try {
+        await store.ready;
         if (method === 'GET' && pathname === '/api/health') {
-          return sendJson(res, 200, { ok: true });
+          return sendJson(res, 200, { ok: true, remoteSync: store.isRemoteEnabled() ? 'upstash' : 'local-only' });
         }
 
         if (method === 'GET' && pathname === '/api/auth/status') {

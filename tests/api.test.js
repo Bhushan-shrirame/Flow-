@@ -32,7 +32,7 @@ test('Single-user auth, habit CRUD, toggle, and PWA static assets', async () => 
     // 1. Health & initial auth status
     let res = await fetch(`${app.baseUrl}/api/health`);
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { ok: true });
+    assert.deepEqual(await res.json(), { ok: true, remoteSync: 'local-only' });
 
     res = await fetch(`${app.baseUrl}/api/auth/status`);
     assert.equal(res.status, 200);
